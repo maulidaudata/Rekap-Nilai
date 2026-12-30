@@ -369,6 +369,52 @@ function ubah(r,v){
   if(v!=='Tanpa Izin')r[col]=v;
   else r[col]=r[col]||'-';
 }
+function jenisIzin(r){
+  const re=/i[zj]in|sakit/i;
+  return head.map(h=>re.test(h)?(off(r[h]||'')?'':h):(re.test(r[h]||'')&&!/nama/i.test(h)?r[h]:'')).filter(Boolean).join(', ');
+}
+function ket(r){
+  if(libur(tanggal(r)))return 'Libur';
+  const k=CATS.filter(c=>c.id!=='sick'&&match(r,c)).map(c=>c.title);
+  if(match(r,CATS.find(c=>c.id==='sick')))k.push(jenisIzin(r)||'Izin');
+  if(k.length)return [...new Set(k)].join(', ');
+  if(r['Keterangan']&&r['Keterangan']!=='-')return r['Keterangan'];
+  return menit(ambil(r,/datang|masuk/i))!==null||menit(ambil(r,/pulang|keluar/i))!==null?'Hadir':'-';
+}
+const kolomData=()=>head.filter(h=>h!=='Keterangan');
+function lembar(data){
+  const g=[],judul=new Set();
+  const taruh=(baris,kol,isi)=>isi.forEach((row,i)=>{g[baris+i]=g[baris+i]||[];row.forEach((v,j)=>g[baris+i][kol+j]=v)});
+  const blok=(baris,kol,nama,isi)=>{taruh(baris,kol,[[nama],...isi]);judul.add(baris+':'+kol);return isi.length+1};
+  const names=[...new Set(data.map(r=>r._n))];
+  const tgl=v=>v?v.split('-').reverse().join('/'):'-';
+  const atas=[['Nama',names.join(', ')],['Durasi Magang',tgl($('mulai').value)+' - '+tgl($('akhir').value)],
+    ...names.map(n=>['Jam Kerja'+(names.length>1?' '+n:''),lama(JAM[n]||0)+' / '+(WJB===null?'-':lama(WJB))])];
+  taruh(0,0,atas);
+  const h=head.find(x=>/tanggal|tgl/i.test(x)),hari=head.find(x=>/^hari$/i.test(x));
+  const t=r=>(h&&r[h])||'-',dt=r=>ambil(r,/datang|masuk/i)||'-',pl=r=>ambil(r,/pulang|keluar/i)||'-';
+  const pilih=id=>data.filter(r=>match(r,CATS.find(c=>c.id===id)));
+  const telat=id=>[['Tanggal','Nama','Jam Datang','Jam Pulang','Total Waktu Terlambat'],...pilih(id).map(r=>[t(r),r._n,dt(r),pl(r),lama(waktuTelat(r))])];
+  const kotak=[
+    ['Data Lengkap',[['No',...kolomData(),'Keterangan'],...data.map((r,i)=>[i+1,...kolomData().map(k=>r[k]||''),ket(r)])]],
+    ['Izin',[['Tanggal','Nama','Jenis Izin'],...pilih('sick').map(r=>[t(r),r._n,jenisIzin(r)])]],
+    ['Tanpa Keterangan',[['Tanggal','Nama','Hari'],...pilih('alpa').map(r=>[t(r),r._n,(hari&&r[hari])||'-'])]],
+    ['Terlambat Datang',telat('late')],
+    ['Pulang Lebih Awal',telat('early')],
+    ['Tidak Presensi',[['Tanggal','Nama','Jam Datang','Jam Pulang'],...pilih('miss').map(r=>[t(r),r._n,dt(r),pl(r)])]]];
+  const mulai=atas.length+1;
+  let kol=0,tinggi=0;
+  for(const [nama,isi] of kotak){tinggi=Math.max(tinggi,blok(mulai,kol,nama,isi));kol+=isi[0].length+1}
+  let baris=mulai+tinggi+1;
+  for(const [nama,isi] of [['Nilai Presensi',nilai(data)],...aoaPenilaian(data),['Ringkasan Presensi',ringkasan(data)]]){
+    const judulNya=nama==='Kinerja Ketua Tim'?'Nilai Kinerja Menurut Ketua Tim':nama==='Kinerja Humas'?'Nilai Kinerja Menurut Humas':nama;
+    baris+=blok(baris,0,judulNya,isi)+1;
+  }
+  const baru=Array.from(g,r=>Array.from(r||[],v=>v??''));
+  const lebar=[];
+  baru.forEach((r,i)=>r.forEach((v,j)=>{if(!judul.has(i+':'+j))lebar[j]=Math.max(lebar[j]||0,String(v).length)}));
+  return {isi:baru,lebar:Array.from(lebar,w=>({wch:Math.max(4,(w||0)+3)}))};
+}
 function render(){
   $('exp').hidden=!canSave;
   $('done').hidden=false;
@@ -381,13 +427,13 @@ function render(){
   const max=Math.max(1,...per.map(p=>p.t));
   $('out').innerHTML='<p>'+data.length+' baris presensi ditampilkan. Tekan kartu untuk menyaring.</p>'+(rows.some(r=>r._hapus)||Object.values(SINTET).some(r=>r._hapus)?'<p><button data-pulih>Kembalikan data yang dihapus</button></p>':'')+'<nav class="stubs">'+
     res.map(c=>`<button data-id="${c.id}" aria-pressed="${pick===c.id}" style="--c:var(--${c.id})"><b>${c.list.length}</b>${c.title}</button>`).join('')+'</nav>'+
-    nilaiHtml(data)+penilaianHtml(data)+ringkasanHtml(data)+jamKerja(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per Pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
+    nilaiHtml(data)+penilaianHtml(data)+ringkasanHtml(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per Pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
   $('tables').innerHTML=shown.map(c=>`<section id="${c.id}" style="--c:var(--${c.id})"><h2>${c.title}</h2><div class="wrap">`+
       (c.list.length?'<table><thead><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+(c.id==='late'||c.id==='early'?'<th>Total Waktu Terlambat</th>':'')+'<th>Aksi</th></tr></thead><tbody>'+
         c.list.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+(c.id==='late'||c.id==='early'?'<td>'+lama(waktuTelat(r))+'</td>':'')+aksi(r)+'</tr>').join('')+'</tbody></table>'
         :'<p>Tidak ada data untuk kategori ini.</p>')+'</div></section>').join('');
-  $('tables').innerHTML+='<section><h2>Data Lengkap ('+data.length+' Baris)</h2><div class="wrap"><table><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr>'+
-    data.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+'</tr>').join('')+'</table></div></section>';
+  $('tables').innerHTML+='<section><h2>Data Lengkap ('+data.length+' Baris)</h2><div class="wrap"><table><tr><th>No</th>'+kolomData().map(h=>'<th>'+esc(h)+'</th>').join('')+'<th>Keterangan</th></tr>'+
+    data.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+kolomData().map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+'<td>'+esc(ket(r))+'</td></tr>').join('')+'</table></div></section>';
 }
 async function read(files){
   if(!files.length)return;
@@ -443,12 +489,9 @@ $('done').onclick=()=>{
 };
 $('exp').onclick=async()=>{
   const who=$('who').value,data=semua().filter(r=>!who||r._n===who),wb=XLSX.utils.book_new();
-  const add=(name,aoa)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),name);
-  CATS.forEach(c=>{const w=c.id==='late'||c.id==='early';add(c.title,[w?[...head,'Total Waktu Terlambat']:head,...data.filter(r=>match(r,c)).map(r=>[...head.map(h=>r[h]||''),...(w?[lama(waktuTelat(r))]:[])])])});
-  add('Rekap per nama',[['Nama',...CATS.map(c=>c.title)],...[...new Set(data.map(r=>r._n))].map(n=>[n,...CATS.map(c=>data.filter(r=>r._n===n&&match(r,c)).length)])]);
-  add('Nilai Presensi',nilai(data));
-  aoaPenilaian(data).forEach(([n,a])=>add(n,a));
-  add('Ringkasan Presensi',ringkasan(data));
+  const L=lembar(data),ws=XLSX.utils.aoa_to_sheet(L.isi);
+  ws['!cols']=L.lebar;
+  XLSX.utils.book_append_sheet(wb,ws,'Rekap');
   const names=[...new Set(data.map(r=>r._n))].filter(Boolean);
   const label=(names.length>3?'semua_pemagang':names.join('_')).replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_+|_+$/g,'').slice(0,80)||'pemagang';
   const filename=label+'_rekap_nilai_akhir.xlsx';
