@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
-:root{color-scheme:light;--ink:#1d1f23;--mute:#8a8f98;--line:#e7e9ee;--late:#c2610c;--early:#1d73c9;--miss:#c02b3f;--sick:#6d4bd8}
+:root{color-scheme:light;--ink:#1d1f23;--mute:#8a8f98;--line:#e7e9ee;--late:#c2610c;--early:#1d73c9;--miss:#c02b3f;--sick:#6d4bd8;--alpa:#4b5563}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:#fff;color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
@@ -31,8 +31,8 @@ p{margin:0 0 16px;color:var(--mute)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
 button,select{font:inherit;font-weight:500;padding:8px 16px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;cursor:pointer}
 #exp{border-color:#8b7cf0;color:#5b46c9}
-.stubs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
-.stubs button{border-radius:18px;text-align:left;padding:16px}
+.stubs{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:16px 0}
+.stubs button{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;border-radius:18px;text-align:left;padding:16px}
 .stubs button[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,#fff)}
 .stubs b{display:block;font-size:2rem;color:var(--c);line-height:1.2}
 h2{font-size:1.1rem;font-weight:600;margin:32px 0 10px}
@@ -83,13 +83,18 @@ const CATS=[
  {id:'late',title:'Terlambat datang',re:/terlambat|telat/i},
  {id:'early',title:'Pulang lebih awal',re:/pulang\s*(lebih\s*)?(awal|cepat)/i},
  {id:'miss',title:'Tidak presensi',re:/(tidak|tdk|belum)\s*(melakukan\s*)?(pre[sz]ensi|absen)/i},
- {id:'sick',title:'Izin',re:/i[zj]in|sakit/i}];
+ {id:'sick',title:'Izin',re:/i[zj]in|sakit/i},
+ {id:'alpa',title:'Tanpa keterangan',re:/tanpa\s*keterangan|alpa/i}];
 let head=[],rows=[],pick='';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const off=v=>/^(|-|–|0|tidak|no|false|x)$/i.test(v.trim());
 
 function match(row,cat){
+  if(cat.id==='alpa'){
+    const a=menit(ambil(row,/datang|masuk/i)),b=menit(ambil(row,/pulang|keluar/i));
+    return a===null&&b===null&&!match(row,CATS.find(c=>c.id==='sick'))&&!libur(tanggal(row));
+  }
   const datang=ambil(row,/datang|masuk/i),pulang=ambil(row,/pulang|keluar/i);
   if(cat.id==='early'&&Object.keys(row).some(k=>/status.*pulang/i.test(k)&&/awal|cepat/i.test(row[k])))return true;
   if(cat.id==='late'&&menit(datang)>7*60+30)return true;
@@ -176,18 +181,28 @@ function libur(iso){
   return !!md&&((NASIONAL[y]||'').includes(md)||($('cuti').checked&&(CUTI[y]||'').includes(md)));
 }
 const lama=m=>Math.floor(m/60)+' jam '+m%60+' menit';
+let JAM={},WJB=null,HADIR={},TELAT={};
+const angka=v=>v.toLocaleString('id-ID',{maximumFractionDigits:2});
+function nilai(data){
+  return [['Nama','Nilai Awal','Penyesuaian','Nilai Akhir'],...[...new Set(data.map(r=>r._n))].map(n=>{
+    if(!WJB)return [n,'isi durasi','-','-'];
+    const awal=Math.min(1,HADIR[n].size/(WJB/WAJIB))*35,t=TELAT[n];
+    const sesuai=t<5?t:t<10?10:20;
+    return [n,angka(awal),angka(sesuai),angka(Math.max(0,awal-sesuai))];
+  })];
+}
 function ringkasan(data){
-  const izin=CATS.find(c=>c.id==='sick'),per={};
+  const per={};
   for(const r of data){
-    const o=per[r._n]||(per[r._n]={hadir:0,alpa:0,kurang:0});
+    const o=per[r._n]||(per[r._n]={hadir:0});
     const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
     if(a!==null||b!==null)o.hadir++;
-    else if(!match(r,izin)&&!libur(tanggal(r)))o.alpa++;
-    if(a!==null&&b!==null&&!libur(tanggal(r)))o.kurang+=Math.max(0,WAJIB-(b-a+1440)%1440);
   }
-  return [['Nama','Jumlah presensi','Tanpa keterangan','Total kekurangan jam kerja'],
-    ...Object.entries(per).map(([n,o])=>[n,o.hadir,o.alpa,lama(o.kurang)])];
+  return [['Nama','Jumlah presensi','Total kekurangan jam kerja','Total Extend'],
+    ...Object.entries(per).map(([n,o])=>[n,o.hadir,WJB===null?'isi durasi':lama(Math.max(0,WJB-(JAM[n]||0))),WJB===null?'isi durasi':Math.ceil(Math.max(0,WJB-(JAM[n]||0))/WAJIB)+' hari'])];
 }
+const nilaiHtml=data=>'<section><h2>Nilai presensi</h2><div class="wrap"><table>'+
+  nilai(data).map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+esc(v)+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table></div></section>';
 const ringkasanHtml=data=>'<section><h2>Ringkasan presensi</h2><div class="wrap"><table>'+
   ringkasan(data).map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+esc(v)+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table></div></section>';
 const BLN={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};
@@ -210,14 +225,20 @@ function presensi(data){
   $('info').innerHTML=(merah.join('<br>')||'Tidak ada libur nasional di hari kerja pada durasi ini.')+(tanpa.length?'. Daftar libur '+tanpa[0]+' belum tersedia.':'')
   const wajib=Math.max(0,hari-(+$('libur').value||0))*WAJIB;
   $('presensi').hidden=false;
+  JAM={};HADIR={};TELAT={};WJB=a&&z?wajib:null;
+  const banyak=new Set(data.map(r=>r._n)).size>1;
   $('jam').innerHTML=[...new Set(data.map(r=>r._n))].map(n=>{
     let total=0;
+    HADIR[n]=new Set();TELAT[n]=0;
     for(const r of data.filter(r=>r._n===n)){
       const t=tanggal(r),x=menit(ambil(r,/datang|masuk/i)),y=menit(ambil(r,/pulang|keluar/i));
       if(t&&((a&&t<a)||(z&&t>z)))continue;
+      if(match(r,CATS[0]))TELAT[n]++;
+      if((x!==null||y!==null)&&!libur(t))HADIR[n].add(t||r);
       if(x!==null&&y!==null)total+=(y-x+1440)%1440;
     }
-    return `<div class="isi"><b>Jam kerja</b><span class="kotak">${lama(total)}</span> / <span class="kotak">${a&&z?lama(wajib):'isi durasi'}</span><span>${esc(n)}</span></div>`;
+    JAM[n]=total;
+    return `<div class="isi"><b>Jam kerja</b><span class="kotak">${lama(total)}</span> / <span class="kotak">${a&&z?lama(wajib):'isi durasi'}</span>${banyak?'<span>'+esc(n)+'</span>':''}</div>`;
   }).join('');
 }
 function menu(){
@@ -235,7 +256,7 @@ function render(){
   const max=Math.max(1,...per.map(p=>p.t));
   $('out').innerHTML='<p>'+data.length+' baris presensi dibaca. Tekan kartu untuk menyaring.</p><nav class="stubs">'+
     res.map(c=>`<button data-id="${c.id}" aria-pressed="${pick===c.id}" style="--c:var(--${c.id})"><b>${c.list.length}</b>${c.title}</button>`).join('')+'</nav>'+
-    ringkasanHtml(data)+jamKerja(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
+    nilaiHtml(data)+ringkasanHtml(data)+jamKerja(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
   $('tables').innerHTML=shown.map(c=>`<section id="${c.id}" style="--c:var(--${c.id})"><h2>${c.title}</h2><div class="wrap">`+
       (c.list.length?'<table><thead><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
         c.list.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
@@ -282,6 +303,7 @@ $('exp').onclick=async()=>{
   const add=(name,aoa)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),name);
   CATS.forEach(c=>add(c.title,[head,...data.filter(r=>match(r,c)).map(r=>head.map(h=>r[h]||''))]));
   add('Rekap per nama',[['Nama',...CATS.map(c=>c.title)],...[...new Set(data.map(r=>r._n))].map(n=>[n,...CATS.map(c=>data.filter(r=>r._n===n&&match(r,c)).length)])]);
+  add('Nilai presensi',nilai(data));
   add('Ringkasan presensi',ringkasan(data));
   const names=[...new Set(data.map(r=>r._n))].filter(Boolean);
   const label=(names.length>3?'semua_pemagang':names.join('_')).replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_+|_+$/g,'').slice(0,80)||'pemagang';
