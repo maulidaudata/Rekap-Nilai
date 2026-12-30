@@ -101,6 +101,10 @@ const off=v=>/^(|-|–|0|tidak|no|false|x)$/i.test(v.trim());
 
 function match(row,cat){
   if(libur(tanggal(row)))return false;
+  if(row._tanpa){
+    if(cat.id==='alpa')return true;
+    if(cat.id==='miss'||cat.id==='sick')return false;
+  }
   if(cat.id==='alpa'){
     const a=menit(ambil(row,/datang|masuk/i)),b=menit(ambil(row,/pulang|keluar/i));
     return a===null&&b===null&&!match(row,CATS.find(c=>c.id==='sick'))&&!libur(tanggal(row));
@@ -365,6 +369,7 @@ function ubah(r,v){
   let col=head.find(h=>/status.*datang/i.test(h))||head.find(h=>/ket/i.test(h));
   if(!col)head.push(col='Keterangan');
   if(r._asli)Object.assign(r,r._asli);else r._asli={...r};
+  r._tanpa=v==='Tanpa Izin';
   head.forEach(h=>{if(!/nama/i.test(h)&&/sakit|i[zj]in/i.test(r[h]||''))r[h]='-'});
   if(v!=='Tanpa Izin')r[col]=v;
   else r[col]=r[col]||'-';
