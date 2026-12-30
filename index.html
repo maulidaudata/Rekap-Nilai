@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rekap presensi pemagang</title>
+<meta name="claude:search" content="Dashboard rekap presensi pemagang. Unggah file Excel, lalu tabel terlambat, pulang lebih awal, dan tidak presensi dibuat otomatis, lengkap dengan jumlahnya dan saringan nama.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#1d1f23;--mute:#8a8f98;--line:#e7e9ee;--late:#c2610c;--early:#1d73c9;--miss:#c02b3f;--sick:#6d4bd8}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+aside{position:fixed;inset:0 auto 0 0;width:220px;border-right:1px solid var(--line);padding:24px 14px;overflow:auto}
+aside strong{display:block;padding:0 12px 20px;font-size:15px}
+aside a{display:block;padding:10px 12px;border-radius:12px;color:var(--ink);text-decoration:none}
+aside a:hover,aside a:first-of-type{background:#f4f5f7}
+.page{margin-left:220px}
+main{max-width:820px;margin:auto;padding:48px 20px 64px}
+h1{margin:0 0 28px;font-size:clamp(1.8rem,5vw,2.6rem);line-height:1.25;font-weight:600;letter-spacing:-.03em;color:#9a9da3}
+h1 span{display:inline-block;background:#d8edfc;color:#3d6e93;border-radius:12px;padding:0 10px}
+p{margin:0 0 16px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.drop,.card{border:1px solid var(--line);border-radius:18px;padding:20px;font-weight:600}
+.drop{display:block;background:#fdf3cf;border-color:#f3e6ae;color:#5c4a12;transform:rotate(-2deg);cursor:pointer}
+.drop.over,.drop:focus-within{outline:2px solid #c9a227}
+.drop input{display:block;margin-top:14px;max-width:100%;font:inherit;font-weight:400}
+.card span{display:block;margin-bottom:12px;color:var(--mute);font-weight:400}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+button,select{font:inherit;font-weight:500;padding:8px 16px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;cursor:pointer}
+#exp{border-color:#8b7cf0;color:#5b46c9}
+.stubs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.stubs button{border-radius:18px;text-align:left;padding:16px}
+.stubs button[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,#fff)}
+.stubs b{display:block;font-size:2rem;color:var(--c);line-height:1.2}
+h2{font-size:1.1rem;font-weight:600;margin:32px 0 10px}
+h2::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c,#4aa8f0);margin-right:8px;vertical-align:2px}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:18px;padding:4px 8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:11px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:500}
+tr:last-child td{border-bottom:0}
+.wrap p{padding:12px;margin:0}
+.row{display:grid;grid-template-columns:110px 1fr 32px;gap:8px;align-items:center;margin:8px 0}
+.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{display:flex;gap:2px;height:14px}
+.track i{background:var(--c);border-radius:99px;transition:width .3s}
+#msg{margin:8px 0;color:var(--miss)}
+@media(max-width:720px){aside{position:static;width:auto;display:flex;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:8px}aside strong{display:none}aside a{white-space:nowrap}.page{margin-left:0}main{padding-top:28px}}
+aside nav button{display:block;width:100%;text-align:left;border:0;border-radius:12px;padding:10px 12px}
+aside nav button[aria-pressed=true]{background:#d8edfc;color:#3d6e93}
+.isi{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.isi b{min-width:120px;font-weight:600}
+.isi input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+#libur{width:80px}
+.kotak{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600}
+@media(max-width:720px){aside nav{display:flex;gap:4px}aside nav button{white-space:nowrap;width:auto}}
+</style>
+</head>
+<body>
+<aside><strong>Rekap Magang</strong><a href="#top">Beranda</a><nav id="nama"></nav></aside>
+<div class="page" id="top"><main>
+<h1><span>Halo, Admin! 👋</span><br>Mau rekap presensi siapa hari ini?</h1>
+<div class="cards">
+<label class="drop" id="drop">📄 Unggah file Excel presensi<input type="file" id="file" accept=".xlsx,.xls,.csv" multiple></label>
+<div class="card"><span>✨ Belum punya file? Lihat hasil dari data contoh.</span><button id="demo">Contoh</button></div>
+</div>
+<p style="margin-top:16px">File hanya dibaca di perangkatmu dan tidak dikirim ke mana pun.</p>
+<div class="bar"><select id="who" aria-label="Saring nama" hidden></select><button id="exp" hidden>Ekspor</button><button id="done" hidden>Hapus</button></div>
+<div id="msg" role="alert"></div>
+<section id="presensi" hidden><h2>Presensi</h2>
+<div class="isi"><b>Durasi magang</b><input type="date" id="mulai" aria-label="Tanggal mulai"> – <input type="date" id="akhir" aria-label="Tanggal selesai"></div>
+<div class="isi"><b>Libur lain</b><input type="number" id="libur" min="0" value="0"> hari di luar libur nasional</div>
+<div class="isi"><label><input type="checkbox" id="cuti" checked> Cuti bersama dihitung libur</label></div>
+<p id="info"></p>
+<div id="jam"></div></section>
+<div id="out"></div>
+</main></div>
+<script>
+const CATS=[
+ {id:'late',title:'Terlambat datang',re:/terlambat|telat/i},
+ {id:'early',title:'Pulang lebih awal',re:/pulang\s*(lebih\s*)?(awal|cepat)/i},
+ {id:'miss',title:'Tidak presensi',re:/(tidak|tdk|belum)\s*(melakukan\s*)?(pre[sz]ensi|absen)/i},
+ {id:'sick',title:'Izin',re:/i[zj]in|sakit/i}];
+let head=[],rows=[],pick='';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const off=v=>/^(|-|–|0|tidak|no|false|x)$/i.test(v.trim());
+
+function match(row,cat){
+  const datang=ambil(row,/datang|masuk/i),pulang=ambil(row,/pulang|keluar/i);
+  if(cat.id==='early'&&Object.keys(row).some(k=>/status.*pulang/i.test(k)&&/awal|cepat/i.test(row[k])))return true;
+  if(cat.id==='late'&&menit(datang)>7*60+30)return true;
+  if(cat.id==='miss'&&datang!==undefined&&pulang!==undefined&&(menit(datang)===null)!==(menit(pulang)===null))return true;
+  const flags=head.filter(h=>cat.re.test(h));
+  if(flags.some(h=>!off(row[h]||'')))return true;
+  let notes=head.filter(h=>/ket|status|catatan/i.test(h)&&!CATS.some(c=>c.re.test(h)));
+  if(!notes.length)notes=head.filter(h=>!CATS.some(c=>c.re.test(h)));
+  return notes.some(h=>cat.re.test(row[h]||''));
+}
+function load(sheets){
+  head=[];rows=[];
+  for(const grid of sheets){
+    const at=grid.findIndex(r=>r.some(c=>/nama/i.test(c))&&r.some(c=>/datang|masuk|pulang|ket/i.test(c)));
+    if(at<0)continue;
+    const h=grid[at].map((c,i)=>String(c).trim()||'Kolom '+(i+1));
+    h.forEach(x=>{if(!head.includes(x))head.push(x)});
+    const nameCol=h.find(x=>/nama/i.test(x));
+    let last='';
+    for(const r of grid.slice(at+1)){
+      if(!r.some(c=>String(c).trim()))continue;
+      const o={};h.forEach((x,i)=>o[x]=String(r[i]??'').trim());
+      if(o[nameCol])last=o[nameCol];else o[nameCol]=last;
+      o._n=o[nameCol];rows.push(o);
+    }
+  }
+  if(!head.length){$('out').innerHTML='';$('who').hidden=true;$('msg').textContent='Judul kolom tidak ditemukan. Pastikan ada baris judul berisi "Nama" dan "Jam datang", "Jam pulang", atau "Keterangan".';return}
+  const semua=rows.length;
+  rows=rows.filter(r=>{const t=tanggal(r);return !t||new Date(t).getUTCDay()%6!==0});
+  $('msg').textContent=semua>rows.length?(semua-rows.length)+' baris Sabtu/Minggu tidak dihitung (hari kerja Senin–Jumat).':'';
+  pick='';
+  const names=[...new Set(rows.map(r=>r._n))].filter(Boolean);
+  $('who').innerHTML='<option value="">Semua nama</option>'+names.map(n=>'<option>'+esc(n)+'</option>').join('');
+  $('who').hidden=false;
+  const tgl=rows.map(tanggal).filter(Boolean).sort();
+  $('mulai').value=tgl[0]||'';$('akhir').value=tgl[tgl.length-1]||'';$('libur').value=0;
+  render();
+}
+const menit=s=>{
+  const m=String(s||'').match(/(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([ap]m)?/i);
+  if(!m)return null;
+  let h=+m[1];
+  if(m[3])h=h%12+(/p/i.test(m[3])?12:0);
+  return h*60+ +m[2];
+};
+const ambil=(r,re)=>r[Object.keys(r).find(k=>re.test(k)&&!CATS.some(c=>c.re.test(k)))];
+const tabel=(warna,judul,kolom,isi)=>`<section style="--c:var(--${warna})"><h2>${judul}</h2><div class="wrap"><table><tr><th>Nama</th><th>${kolom}</th></tr>`+
+  Object.entries(isi).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${v}</td></tr>`).join('')+'</table></div></section>';
+function jamKerja(data){
+  const total={};
+  for(const r of data){
+    const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
+    total[r._n]=total[r._n]||0;
+    if(a!==null&&b!==null)total[r._n]+=(b-a+1440)%1440;
+  }
+  for(const n in total)total[n]=Math.floor(total[n]/60)+' jam '+total[n]%60+' menit';
+  return tabel('early','Total Jam Kerja','Total',total);
+}
+function totalIzin(data){
+  const izin=CATS.find(c=>c.id==='sick');
+  const tgl=head.find(h=>/tanggal|tgl/i.test(h));
+  const list=data.filter(r=>match(r,izin));
+  const jenis=r=>head.map(h=>izin.re.test(h)?(off(r[h]||'')?'':h):(izin.re.test(r[h]||'')&&!/nama/i.test(h)?r[h]:'')).filter(Boolean).join(', ');
+  return `<section style="--c:var(--sick)"><h2>Total Izin: ${list.length}</h2><div class="wrap">`+
+    (list.length?'<table><tr><th>Tanggal</th><th>Nama</th><th>Jenis izin</th></tr>'+
+      list.map(r=>`<tr><td>${esc((tgl&&r[tgl])||'-')}</td><td>${esc(r._n)}</td><td>${esc(jenis(r))}</td></tr>`).join('')+'</table>'
+      :'<p>Tidak ada izin.</p>')+'</div></section>';
+}
+const WAJIB=7*60+30;
+// SKB 3 Menteri 2026 dan 2027 (bulan-tanggal)
+const NASIONAL={2026:'01-01 01-16 02-17 03-19 03-21 03-22 04-03 04-05 05-01 05-14 05-27 05-31 06-01 06-16 08-17 08-25 12-25',
+  2027:'01-01 01-05 02-06 03-08 03-10 03-11 03-26 03-28 05-01 05-06 05-17 05-20 06-01 06-06 08-15 08-17 12-25 12-26'};
+const CUTI={2026:'02-16 03-18 03-20 03-23 03-24 05-15 05-28 12-24',2027:'02-05 03-09 03-12 03-15 03-25 05-18 05-19 12-24'};
+const N={t:'Tahun Baru Masehi',m:'Isra Mikraj',i:'Tahun Baru Imlek',n:'Hari Suci Nyepi',f:'Idul Fitri',w:'Wafat Yesus Kristus',p:'Paskah',b:'Hari Buruh',k:'Kenaikan Yesus Kristus',a:'Idul Adha',v:'Waisak',s:'Hari Lahir Pancasila',h:'Tahun Baru Islam',r:'Hari Kemerdekaan',d:'Maulid Nabi Muhammad SAW',x:'Natal'};
+const KODE={2026:'01-01t 01-16m 02-16i 02-17i 03-18n 03-19n 03-20f 03-21f 03-22f 03-23f 03-24f 04-03w 04-05p 05-01b 05-14k 05-15k 05-27a 05-28a 05-31v 06-01s 06-16h 08-17r 08-25d 12-24x 12-25x',
+  2027:'01-01t 01-05m 02-05i 02-06i 03-08n 03-09f 03-10f 03-11f 03-12f 03-15f 03-25w 03-26w 03-28p 05-01b 05-06k 05-17a 05-18a 05-19v 05-20v 06-01s 06-06h 08-15d 08-17r 12-24x 12-25x 12-26m'};
+function ketLibur(iso){
+  const y=iso.slice(0,4),md=iso.slice(5),k=(KODE[y]||'').split(' ').find(v=>v.startsWith(md));
+  const hari=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][new Date(iso).getUTCDay()];
+  return 'Libur hari '+hari+', '+md.slice(3)+'/'+md.slice(0,2)+'/'+y+': '+(CUTI[y].includes(md)?'Cuti bersama ':'')+(k?N[k.slice(5)]:'Libur nasional');
+}
+function libur(iso){
+  const y=iso.slice(0,4),md=iso.slice(5);
+  return !!md&&((NASIONAL[y]||'').includes(md)||($('cuti').checked&&(CUTI[y]||'').includes(md)));
+}
+const lama=m=>Math.floor(m/60)+' jam '+m%60+' menit';
+function ringkasan(data){
+  const izin=CATS.find(c=>c.id==='sick'),per={};
+  for(const r of data){
+    const o=per[r._n]||(per[r._n]={hadir:0,alpa:0,kurang:0});
+    const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
+    if(a!==null||b!==null)o.hadir++;
+    else if(!match(r,izin)&&!libur(tanggal(r)))o.alpa++;
+    if(a!==null&&b!==null&&!libur(tanggal(r)))o.kurang+=Math.max(0,WAJIB-(b-a+1440)%1440);
+  }
+  return [['Nama','Jumlah presensi','Tanpa keterangan','Total kekurangan jam kerja'],
+    ...Object.entries(per).map(([n,o])=>[n,o.hadir,o.alpa,lama(o.kurang)])];
+}
+const ringkasanHtml=data=>'<section><h2>Ringkasan presensi</h2><div class="wrap"><table>'+
+  ringkasan(data).map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+esc(v)+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table></div></section>';
+const BLN={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};
+function tanggal(r){
+  const v=String(r[head.find(h=>/tanggal|tgl/i.test(h))]||'');
+  let m,y,b,d;
+  if(m=v.match(/(\d{4})-(\d\d?)-(\d\d?)/))[,y,b,d]=m,b--;
+  else if(m=v.match(/(\d\d?)[\s-]+([a-z]{3})[a-z]*[\s-]+(\d{2,4})/i))d=m[1],b=BLN[m[2].toLowerCase()],y=m[3];
+  else if(m=v.match(/(\d\d?)\/(\d\d?)\/(\d{2,4})/))d=m[1],b=m[2]-1,y=m[3];
+  else return '';
+  if(b===undefined)return '';
+  return new Date(Date.UTC(+y<100?2000+ +y:+y,b,d)).toISOString().slice(0,10);
+}
+function presensi(data){
+  const a=$('mulai').value,z=$('akhir').value;
+  let hari=0;
+  const merah=[];
+  if(a&&z)for(let t=Date.parse(a);t<=Date.parse(z);t+=864e5){const w=new Date(t).getUTCDay();if(w>0&&w<6){const i=new Date(t).toISOString().slice(0,10);if(libur(i))merah.push(ketLibur(i));else hari++}}
+  const tanpa=[a,z].filter(v=>v&&!NASIONAL[v.slice(0,4)]).map(v=>v.slice(0,4));
+  $('info').innerHTML=(merah.join('<br>')||'Tidak ada libur nasional di hari kerja pada durasi ini.')+(tanpa.length?'. Daftar libur '+tanpa[0]+' belum tersedia.':'')
+  const wajib=Math.max(0,hari-(+$('libur').value||0))*WAJIB;
+  $('presensi').hidden=false;
+  $('jam').innerHTML=[...new Set(data.map(r=>r._n))].map(n=>{
+    let total=0;
+    for(const r of data.filter(r=>r._n===n)){
+      const t=tanggal(r),x=menit(ambil(r,/datang|masuk/i)),y=menit(ambil(r,/pulang|keluar/i));
+      if(t&&((a&&t<a)||(z&&t>z)))continue;
+      if(x!==null&&y!==null)total+=(y-x+1440)%1440;
+    }
+    return `<div class="isi"><b>Jam kerja</b><span class="kotak">${lama(total)}</span> / <span class="kotak">${a&&z?lama(wajib):'isi durasi'}</span><span>${esc(n)}</span></div>`;
+  }).join('');
+}
+function menu(){
+  $('nama').innerHTML=[...new Set(rows.map(r=>r._n))].filter(Boolean).map(n=>`<button data-n="${esc(n)}" aria-pressed="${$('who').value===n}">${esc(n)}</button>`).join('');
+}
+function render(){
+  $('exp').hidden=!canSave;
+  $('done').hidden=false;
+  const who=$('who').value;
+  const data=rows.filter(r=>!who||r._n===who);
+  menu();presensi(data);
+  const res=CATS.map(c=>({...c,list:data.filter(r=>match(r,c))}));
+  const shown=res.filter(c=>!pick||c.id===pick);
+  const per=[...new Set(data.map(r=>r._n))].map(n=>{const v=shown.map(c=>({id:c.id,title:c.title,n:c.list.filter(r=>r._n===n).length}));return{n,v,t:v.reduce((a,x)=>a+x.n,0)}}).sort((a,b)=>b.t-a.t);
+  const max=Math.max(1,...per.map(p=>p.t));
+  $('out').innerHTML='<p>'+data.length+' baris presensi dibaca. Tekan kartu untuk menyaring.</p><nav class="stubs">'+
+    res.map(c=>`<button data-id="${c.id}" aria-pressed="${pick===c.id}" style="--c:var(--${c.id})"><b>${c.list.length}</b>${c.title}</button>`).join('')+'</nav>'+
+    ringkasanHtml(data)+jamKerja(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
+  $('tables').innerHTML=shown.map(c=>`<section id="${c.id}" style="--c:var(--${c.id})"><h2>${c.title}</h2><div class="wrap">`+
+      (c.list.length?'<table><thead><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
+        c.list.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+        :'<p>Tidak ada data untuk kategori ini.</p>')+'</div></section>').join('');
+  $('tables').innerHTML+='<section><h2>Data lengkap ('+data.length+' baris)</h2><div class="wrap"><table><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr>'+
+    data.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+'</tr>').join('')+'</table></div></section>';
+}
+async function read(files){
+  if(!files.length)return;
+  try{
+    const all=[];
+    for(const f of files){
+      const buf=await f.arrayBuffer();
+      const wb=/\.csv$/i.test(f.name)?XLSX.read(new TextDecoder().decode(buf),{type:'string',raw:true}):XLSX.read(buf,{dateNF:'dd/mm/yyyy'});
+      all.push(...wb.SheetNames.map(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''})));
+    }
+    load(all);
+  }catch(e){$('msg').textContent='File tidak bisa dibaca. Simpan ulang sebagai .xlsx tanpa kata sandi, lalu unggah lagi.'}
+}
+$('file').onchange=e=>read([...e.target.files]);
+$('out').onclick=e=>{const b=e.target.closest('button[data-id]');if(b){pick=pick===b.dataset.id?'':b.dataset.id;render()}};
+const d=$('drop');
+d.ondragover=e=>{e.preventDefault();d.classList.add('over')};
+d.ondragleave=()=>d.classList.remove('over');
+d.ondrop=e=>{e.preventDefault();d.classList.remove('over');read([...e.dataTransfer.files])};
+$('who').onchange=render;
+$('mulai').onchange=$('akhir').onchange=$('cuti').onchange=$('libur').oninput=()=>{if(rows.length)render()};
+$('nama').onclick=e=>{const b=e.target.closest('button');if(b){$('who').value=$('who').value===b.dataset.n?'':b.dataset.n;render()}};
+let canSave=false,dl=null;
+(async()=>{
+  if(window.claude&&window.claude.use){dl=await window.claude.use('downloads');canSave=!!dl}
+  else canSave=true;
+  $('exp').hidden=!canSave||!rows.length;
+})();
+$('done').onclick=()=>{
+  head=[];rows=[];pick='';
+  $('file').value='';$('out').innerHTML='';$('who').innerHTML='';
+  $('who').hidden=$('exp').hidden=$('done').hidden=true;
+  $('presensi').hidden=true;$('nama').innerHTML=$('jam').innerHTML='';$('mulai').value=$('akhir').value='';
+  $('msg').textContent='Data sudah dihapus dari halaman ini.';
+};
+$('exp').onclick=async()=>{
+  const who=$('who').value,data=rows.filter(r=>!who||r._n===who),wb=XLSX.utils.book_new();
+  const add=(name,aoa)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),name);
+  CATS.forEach(c=>add(c.title,[head,...data.filter(r=>match(r,c)).map(r=>head.map(h=>r[h]||''))]));
+  add('Rekap per nama',[['Nama',...CATS.map(c=>c.title)],...[...new Set(data.map(r=>r._n))].map(n=>[n,...CATS.map(c=>data.filter(r=>r._n===n&&match(r,c)).length)])]);
+  add('Ringkasan presensi',ringkasan(data));
+  const names=[...new Set(data.map(r=>r._n))].filter(Boolean);
+  const label=(names.length>3?'semua_pemagang':names.join('_')).replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_+|_+$/g,'').slice(0,80)||'pemagang';
+  const filename=label+'_rekap_nilai_akhir.xlsx';
+  try{
+    if(dl)await dl.save({filename,data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});
+    else XLSX.writeFile(wb,filename);
+  }catch(e){$('msg').textContent='File belum tersimpan. Tekan tombol ekspor lagi.'}
+};
+$('demo').onclick=()=>{
+  const t='Tepat Waktu';
+  load([[['Nama Mahasiswa','Tanggal','Hari','Jam Datang','Jam Pulang','Status Datang','Status Pulang'],
+  ...[['01','Selasa','7:19:05','16:31:26',t,t],['02','Rabu','7:38:51','16:28:19','Terlambat',t],
+  ['03','Kamis','7:21:00','15:10:00',t,'Pulang Awal'],['04','Jumat','7:20:10','-',t,'-'],
+  ['07','Senin','7:25:27','16:43:19',t,t],['08','Selasa','9:00:00','16:05:00','Izin Terlambat',t],
+  ['09','Rabu','-','-','Izin Sakit','-'],['10','Kamis','-','-','Izin Keperluan','-'],
+  ['11','Jumat','7:22:54','16:35:17',t,t],['14','Senin','7:23:17','-',t,'-'],
+  ['15','Selasa','7:45:12','15:00:00','Terlambat','Pulang Awal'],['16','Rabu','-','16:24:58','-',t],
+  ['17','Kamis','6:58:24','16:31:26',t,t],['18','Jumat','-','-','-','-']].map(([d,...x])=>['Pemagang A',d+' Des 2026',...x])]]);
+};
+</script>
+</body>
+</html>
