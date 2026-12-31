@@ -6,6 +6,8 @@
 <title>Rekap presensi pemagang</title>
 <meta name="claude:search" content="Dashboard rekap presensi pemagang. Unggah file Excel, lalu tabel terlambat, pulang lebih awal, dan tidak presensi dibuat otomatis, lengkap dengan jumlahnya dan saringan nama.">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&family=Noto+Serif+Devanagari:wght@700&display=swap">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
@@ -65,6 +67,8 @@ aside nav button[aria-pressed=true]{background:#d8edfc;color:#3d6e93}
 .aksi{position:sticky;right:0;background:#fff;border-left:1px solid var(--line)}
 .aksi select{padding:4px 8px}
 .aksi button{padding:4px 10px}
+#sert input:not([type=file]):not(.skor){font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+.panah{display:grid;grid-template-columns:repeat(3,56px);grid-auto-rows:48px;gap:6px;margin:8px 0 12px}
 </style>
 </head>
 <body>
@@ -86,6 +90,19 @@ aside nav button[aria-pressed=true]{background:#d8edfc;color:#3d6e93}
 <p id="info"></p>
 <div id="jam"></div></section>
 <div id="out"></div>
+<section id="sert" hidden><h2>Sertifikat</h2>
+<div class="isi"><b>Template Sertifikat</b><input type="file" id="tpl" accept="image/png,image/jpeg"></div>
+<div class="isi"><b>Tanggal Sertifikat</b><input type="date" id="tglSert"></div>
+<div class="wrap" id="sertBaris"></div>
+<canvas id="pratinjau" style="width:100%;margin-top:12px"></canvas>
+<details open><summary>Atur posisi tulisan</summary>
+<div class="isi"><b>Tulisan</b><select id="pilih" aria-label="Tulisan yang digeser"></select></div>
+<div class="panah">
+<button data-a="y" data-d="-0.3" style="grid-area:1/2" aria-label="Geser ke atas">▲</button>
+<button data-a="x" data-d="-0.3" style="grid-area:2/1" aria-label="Geser ke kiri">◀</button>
+<button data-a="x" data-d="0.3" style="grid-area:2/3" aria-label="Geser ke kanan">▶</button>
+<button data-a="y" data-d="0.3" style="grid-area:3/2" aria-label="Geser ke bawah">▼</button></div>
+<div class="isi"><b>Ukuran</b><button data-a="u" data-d="-0.1" aria-label="Perkecil">−</button><button data-a="u" data-d="0.1" aria-label="Perbesar">+</button></div></details></section>
 </main></div>
 <script>
 const CATS=[
@@ -101,6 +118,7 @@ const off=v=>/^(|-|–|0|tidak|no|false|x)$/i.test(v.trim());
 
 function match(row,cat){
   if(libur(tanggal(row)))return false;
+  if(row._tp)return cat.id==='miss';
   if(row._tanpa){
     if(cat.id==='alpa')return true;
     if(cat.id==='miss'||cat.id==='sick')return false;
@@ -111,6 +129,7 @@ function match(row,cat){
   }
   const datang=ambil(row,/datang|masuk/i),pulang=ambil(row,/pulang|keluar/i);
   if(cat.id==='early'&&Object.keys(row).some(k=>/status.*pulang/i.test(k)&&/awal|cepat/i.test(row[k])))return true;
+  if(cat.id==='early'&&!tidakHadir(row)&&menit(ambil(row,/pulang|keluar/i))<PULANG&&ambil(row,/pulang|keluar/i)&&menit(ambil(row,/pulang|keluar/i))!==null)return true;
   if(cat.id==='late'&&menit(datang)>7*60+30)return true;
   if(cat.id==='miss'&&datang!==undefined&&pulang!==undefined&&(menit(datang)===null)!==(menit(pulang)===null))return true;
   const flags=head.filter(h=>cat.re.test(h));
@@ -120,7 +139,7 @@ function match(row,cat){
   return notes.some(h=>cat.re.test(row[h]||''));
 }
 function load(sheets){
-  head=[];rows=[];NILAI={};TGL=[];$('tglLibur').innerHTML='';SINTET={};BYID={};
+  head=[];rows=[];NILAI={};SERT={};TGL=[];$('tglLibur').innerHTML='';SINTET={};BYID={};
   for(const grid of sheets){
     const at=grid.findIndex(r=>r.some(c=>/nama/i.test(c))&&r.some(c=>/datang|masuk|pulang|ket/i.test(c)));
     if(at<0)continue;
@@ -148,11 +167,11 @@ function load(sheets){
   render();
 }
 const menit=s=>{
-  const m=String(s||'').match(/(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([ap]m)?/i);
+  const m=String(s||'').match(/(\d{1,2})[:.](\d{2})(?::(\d{2}))?\s*([ap]m)?/i);
   if(!m)return null;
   let h=+m[1];
-  if(m[3])h=h%12+(/p/i.test(m[3])?12:0);
-  return h*60+ +m[2];
+  if(m[4])h=h%12+(/p/i.test(m[4])?12:0);
+  return h*60+ +m[2]+(+m[3]||0)/60;
 };
 const ambil=(r,re)=>r[Object.keys(r).find(k=>re.test(k)&&!CATS.some(c=>c.re.test(k)))];
 const tabel=(warna,judul,kolom,isi)=>`<section style="--c:var(--${warna})"><h2>${judul}</h2><div class="wrap"><table><tr><th>Nama</th><th>${kolom}</th></tr>`+
@@ -215,7 +234,7 @@ function libur(iso){
   const y=iso.slice(0,4),md=iso.slice(5);
   return !!md&&((NASIONAL[y]||'').includes(md)||($('cuti').checked&&(CUTI[y]||'').includes(md)));
 }
-const lama=m=>Math.floor(m/60)+' jam '+m%60+' menit';
+const lama=m=>{const d=Math.round(m*60),x=d%60;return Math.floor(d/3600)+' jam '+Math.floor(d%3600/60)+' menit'+(x?' '+x+' detik':'')};
 let JAM={},WJB=null,HADIR={},TELAT={};
 const angka=v=>v.toLocaleString('id-ID',{maximumFractionDigits:2});
 function hitungPresensi(n){
@@ -270,25 +289,51 @@ function aoaPenilaian(data){
 let ABSEN={},LAMBAT={};
 const PULANG=16*60;
 function waktuTelat(r){
-  if(libur(tanggal(r)))return 0;
+  if(r._tp)return 0;
+  if(libur(tanggal(r))||tidakHadir(r))return 0;
   const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
   return (a===null?0:Math.max(0,a-WAJIB))+(b===null?0:Math.max(0,PULANG-b));
 }
 function tidakHadir(r){
   if(libur(tanggal(r)))return false;
   const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
-  return (a===null&&b===null)||head.some(h=>!/nama/i.test(h)&&/sakit|i[zj]in\s*(ada\s*)?(keperluan|kepentingan)/i.test(r[h]||''));
+  return (a===null&&b===null)||head.some(h=>!/nama/i.test(h)&&/sakit|i[zj]in\s*(ada\s*)?(keperluan|kepentingan|lainnya)/i.test(r[h]||''));
+}
+function harian(data){
+  const a=$('mulai').value,z=$('akhir').value,ada=new Set();
+  return data.filter(r=>{
+    const t=tanggal(r);
+    if(!t)return true;
+    if((a&&t<a)||(z&&t>z)||ada.has(r._n+'|'+t))return false;
+    ada.add(r._n+'|'+t);return true;
+  });
+}
+function catatan(r,data){
+  if(r._tp)return '';
+  const d=ambil(r,/datang|masuk/i)||'',p=ambil(r,/pulang|keluar/i)||'',a=menit(d),b=menit(p),t=tanggal(r),k=[];
+  if(a!==null&&a>=12*60)k.push('jam datang tidak wajar ('+d+')');
+  if(b!==null&&b<12*60)k.push('jam pulang tidak wajar ('+p+')');
+  if(a!==null&&b!==null&&b<a)k.push('jam pulang lebih awal dari jam datang');
+  if((!off(d)&&a===null)||(!off(p)&&b===null))k.push('format jam tidak terbaca');
+  if(a!==null&&a<=WAJIB&&head.some(h=>/status.*datang/i.test(h)&&/^terlambat/i.test(r[h]||'')))k.push('status Terlambat, tetapi jam datang tidak melewati 07.30');
+  if(t&&data.filter(x=>x._n===r._n&&tanggal(x)===t).length>1)k.push('tanggal ganda (hanya baris pertama dihitung)');
+  if(tidakHadir(r)&&(a!==null||b!==null))k.push('izin/sakit tetapi ada jam presensi (tidak dipotong dua kali)');
+  return k.join('; ');
 }
 const kurang=n=>(ABSEN[n]?ABSEN[n].size:0)*WAJIB+(LAMBAT[n]||0);
 function ringkasan(data){
   const per={};
-  for(const r of data){
-    const o=per[r._n]||(per[r._n]={hadir:0});
-    const a=menit(ambil(r,/datang|masuk/i)),b=menit(ambil(r,/pulang|keluar/i));
-    if(a!==null||b!==null)o.hadir++;
+  for(const r of harian(data)){
+    const o=per[r._n]||(per[r._n]={hadir:0,satu:0});
+    const x=menit(ambil(r,/datang|masuk/i)),y=menit(ambil(r,/pulang|keluar/i));
+    if(x!==null||y!==null)o.hadir++;
+    if((x===null)!==(y===null))o.satu++;
   }
-  return [['Nama','Jumlah Presensi','Total Kekurangan Jam Kerja','Total Extend'],
-    ...Object.entries(per).map(([n,o])=>[n,o.hadir,lama(kurang(n)),Math.ceil(kurang(n)/WAJIB)+' hari'])];
+  return [['Nama','Jumlah Presensi','Tidak Hadir','Kekurangan Tidak Hadir','Terlambat + Pulang Awal','Total Kekurangan Jam Kerja','Total Extend'],
+    ...Object.entries(per).map(([n,o])=>{
+      const h=ABSEN[n]?ABSEN[n].size:0;
+      return [n,o.hadir,h,lama(h*WAJIB),lama(LAMBAT[n]||0),lama(kurang(n)),Math.ceil(Math.round(kurang(n)*60)/(WAJIB*60))+' hari'];
+    })];
 }
 const nilaiHtml=data=>'<section><h2>Nilai Presensi</h2><div class="wrap"><table>'+
   nilai(data).map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+esc(v)+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table></div></section>';
@@ -319,14 +364,13 @@ function presensi(data){
   $('jam').innerHTML=[...new Set(data.map(r=>r._n))].map(n=>{
     let total=0;
     HADIR[n]=new Set();TELAT[n]=0;ABSEN[n]=new Set();LAMBAT[n]=0;
-    for(const r of data.filter(r=>r._n===n)){
+    for(const r of harian(data.filter(r=>r._n===n))){
       const t=tanggal(r),x=menit(ambil(r,/datang|masuk/i)),y=menit(ambil(r,/pulang|keluar/i));
-      if(t&&((a&&t<a)||(z&&t>z)))continue;
-      LAMBAT[n]+=waktuTelat(r);
+            LAMBAT[n]+=waktuTelat(r);
       if(tidakHadir(r))ABSEN[n].add(t||r);
       if(match(r,CATS[0]))TELAT[n]++;
       if((x!==null||y!==null)&&!libur(t))HADIR[n].add(t||r);
-      if(x!==null&&y!==null)total+=(y-x+1440)%1440;
+      if(x!==null&&y!==null&&y>x)total+=y-x;
     }
     JAM[n]=total;
     return `<div class="isi"><b>Jam Kerja</b><span class="kotak">${lama(total)}</span> / <span class="kotak">${a&&z?lama(wajib):'isi durasi'}</span>${banyak?'<span>'+esc(n)+'</span>':''}</div>`;
@@ -363,7 +407,7 @@ function semua(){
 }
 function aksi(r){
   r._id=r._id||++NO;BYID[r._id]=r;
-  return `<td class="aksi"><select data-ket="${r._id}" aria-label="Edit keterangan"><option value="">Edit</option><option>Izin Sakit</option><option>Izin Keperluan</option><option>Tanpa Izin</option></select> <button data-hapus="${r._id}" aria-label="Hapus baris" title="Hapus">🗑️</button></td>`;
+  return `<td class="aksi"><select data-ket="${r._id}" aria-label="Edit keterangan"><option value="">Edit</option><option>Tidak Presensi</option><option>Izin Sakit</option><option>Izin Lainnya</option><option>Tanpa Izin</option></select> <button data-hapus="${r._id}" aria-label="Hapus baris" title="Hapus">🗑️</button></td>`;
 }
 function ubah(r,v){
   if(r._lib){Object.assign(r,r._lib);delete r._lib}
@@ -371,6 +415,7 @@ function ubah(r,v){
   if(!col)head.push(col='Keterangan');
   if(r._asli)Object.assign(r,r._asli);else r._asli={...r};
   r._tanpa=v==='Tanpa Izin';
+  r._tp=v==='Tidak Presensi';
   head.forEach(h=>{if(!/nama/i.test(h)&&/sakit|i[zj]in/i.test(r[h]||''))r[h]='-'});
   if(v!=='Tanpa Izin')r[col]=v;
   else r[col]=r[col]||'-';
@@ -416,24 +461,110 @@ function lembar(data){
     const judulNya=nama==='Kinerja Ketua Tim'?'Nilai Kinerja Menurut Ketua Tim':nama==='Kinerja Humas'?'Nilai Kinerja Menurut Humas':nama;
     baris+=blok(baris,0,judulNya,isi)+1;
   }
+  const T='TIME(7,30,0)',sel=(f,v,z)=>({t:'n',f,v,z});
+  const audit=harian(data),awal=baris+2,akhir=awal+audit.length-1;
+  blok(baris,0,'Audit Kekurangan Harian',[['Tanggal','Nama','Jam Datang','Jam Pulang','Tidak Hadir (1=ya)','Selisih Datang','Selisih Pulang','Kekurangan Harian','Catatan'],
+    ...audit.map((r,i)=>{
+      const n=awal+i+1,d=menit(dt(r)),q=menit(pl(r)),lb=libur(tanggal(r)),ab=tidakHadir(r)?1:0;
+      const sd=lb||ab||r._tp||d===null?0:Math.max(0,d-WAJIB),sp=lb||ab||r._tp||q===null?0:Math.max(0,PULANG-q);
+      return [t(r),r._n,d===null?'-':{t:'n',v:d/1440,z:'hh:mm:ss'},q===null?'-':{t:'n',v:q/1440,z:'hh:mm:ss'},ab,
+        lb||ab||r._tp?0:sel(`IF(ISNUMBER(C${n}),MAX(0,C${n}-${T}),0)`,sd/1440,'[h]:mm:ss'),
+        lb||ab||r._tp?0:sel(`IF(ISNUMBER(D${n}),MAX(0,TIME(16,0,0)-D${n}),0)`,sp/1440,'[h]:mm:ss'),
+        sel(`F${n}+G${n}`,(sd+sp)/1440,'[h]:mm:ss'),lb?'Libur':r._tp?'Ditandai tidak presensi':catatan(r,data)];
+    })]);
+  baris+=audit.length+3;
+  if(audit.length)blok(baris,0,'Rekonsiliasi (Formula)',[['Nama','Tidak Hadir','Terlambat + Pulang Awal','Total Kekurangan','Total Extend (hari)'],
+    ...names.map((n,i)=>{
+      const k=baris+3+i,h=ABSEN[n]?ABSEN[n].size:0,l=LAMBAT[n]||0,col=c=>`$${c}$${awal+1}:$${c}$${akhir+1}`;
+      return [n,sel(`SUMIF(${col('B')},A${k},${col('E')})`,h),sel(`SUMIF(${col('B')},A${k},${col('H')})`,l/1440,'[h]:mm:ss'),
+        sel(`B${k}*${T}+C${k}`,kurang(n)/1440,'[h]:mm:ss'),sel(`ROUNDUP(ROUND(D${k}/${T},6),0)`,Math.ceil(Math.round(kurang(n)*60)/(WAJIB*60)))];
+    })]);
   const baru=Array.from(g,r=>Array.from(r||[],v=>v??''));
   const lebar=[];
-  baru.forEach((r,i)=>r.forEach((v,j)=>{if(!judul.has(i+':'+j))lebar[j]=Math.max(lebar[j]||0,String(v).length)}));
+  baru.forEach((r,i)=>r.forEach((v,j)=>{if(!judul.has(i+':'+j))lebar[j]=Math.max(lebar[j]||0,(typeof v==='object'?10:String(v).length))}));
   return {isi:baru,lebar:Array.from(lebar,w=>({wch:Math.max(4,(w||0)+3)}))};
 }
+function verifikasiHtml(data){
+  const x=data.map(r=>[r,catatan(r,data)]).filter(v=>v[1]);
+  const tg=head.find(h=>/tanggal|tgl/i.test(h));
+  return x.length?'<section style="--c:var(--miss)"><h2>Perlu Verifikasi ('+x.length+')</h2><div class="wrap"><table><tr><th>Tanggal</th><th>Nama</th><th>Masalah</th><th>Aksi</th></tr>'+
+    x.map(([r,k])=>'<tr><td>'+esc(r[tg]||'-')+'</td><td>'+esc(r._n)+'</td><td>'+esc(k)+'</td>'+aksi(r)+'</tr>').join('')+'</table></div></section>':'';
+}
+let SERT={},TPL=null,CONTOH='';
+// x, y, ukuran, lebar maksimum: persen dari ukuran template
+const ISIAN=[
+ {k:'nomor',l:'Nomor Sertifikat',x:50,y:26,u:1.35,w:40,a:'center',c:'#4e3c22',f:'700 {u}px "Noto Serif Devanagari",serif',j:.14},
+ {k:'nama',l:'Nama',x:50,y:41,u:6.2,w:74,a:'center',c:'#986d1e',f:'600 {u}px SertNama,Joshico,"Dancing Script",cursive'},
+ {k:'periode',l:'Periode Magang',x:58.8,y:58.2,u:1.7,w:28,a:'left',c:'#000000',f:'600 {u}px SertIsi,Agrandir,Inter,sans-serif'},
+ {k:'predikat',l:'Predikat',x:79,y:61,u:1.7,w:11.5,a:'center',c:'#986d1e',f:'700 {u}px SertIsi,Agrandir,Inter,sans-serif'},
+ {k:'tanggal',l:'Tanggal Sertifikat',x:47,y:69.6,u:1.6,w:25,a:'left',c:'#986d1e',f:'700 {u}px SertIsi,Agrandir,Inter,sans-serif'}];
+const tglID=(v,o)=>v?new Date(v+'T00:00:00Z').toLocaleDateString('id-ID',{day:'2-digit',month:'long',...o,timeZone:'UTC'}):'';
+function dataSert(n){
+  const o=SERT[n]||{},pr=hasil('predikat',n),a=$('mulai').value,z=$('akhir').value,Y={year:'numeric'};
+  return {nama:n||'',nomor:o.nomor?'NO : '+o.nomor.replace(/^\s*no\s*[.:]\s*/i,''):'',
+    periode:a&&z?tglID(a,a.slice(0,4)===z.slice(0,4)?{}:Y)+' - '+tglID(z,Y):'',
+    predikat:pr==='-'?'':pr.toUpperCase(),tanggal:tglID($('tglSert').value,Y)};
+}
+async function gambar(n){
+  const c=$('pratinjau'),g=c.getContext&&c.getContext('2d');if(!g||!TPL)return;
+  const d=dataSert(n);
+  if(document.fonts)await Promise.all(ISIAN.map(q=>document.fonts.load(q.f.replace('{u}',20),d[q.k]||'A').catch(()=>{})));
+  const W=c.width=TPL.naturalWidth*2,H=c.height=TPL.naturalHeight*2;
+  g.drawImage(TPL,0,0,W,H);g.textBaseline='middle';
+  for(const q of ISIAN){
+    if(!q.u||!d[q.k])continue;
+    let u=W*q.u/100;
+    const set=()=>{g.font=q.f.replace('{u}',u);if('letterSpacing' in g)g.letterSpacing=(q.j||0)*u+'px'};
+    set();const lebar=g.measureText(d[q.k]).width,max=W*q.w/100;
+    if(lebar>max){u*=max/lebar;set()}
+    g.textAlign=q.a;g.fillStyle=q.c;g.fillText(d[q.k],W*q.x/100,H*q.y/100);
+  }
+}
+const pratinjau=()=>gambar(CONTOH);
+function sertifikat(names){
+  $('sert').hidden=!names.length;if(!names.includes(CONTOH))CONTOH=names[0]||'';
+  $('sertBaris').innerHTML='<table><tr><th>Nama</th><th>Periode Magang</th><th>Predikat</th><th>Nomor Sertifikat</th><th>Unduh</th></tr>'+
+    names.map(n=>`<tr><td>${esc(n)}</td><td>${esc(dataSert(n).periode||'isi durasi')}</td>${sel('predikat',n)}<td><input data-s="nomor" data-n="${esc(n)}" value="${esc((SERT[n]||{}).nomor||'')}" placeholder="B-571/35781/HM.340/2026" aria-label="Nomor sertifikat"></td><td><button data-unduh="${esc(n)}">Unduh</button></td></tr>`).join('')+'</table>';
+  if(!$('pilih').innerHTML)$('pilih').innerHTML=ISIAN.map((q,i)=>`<option value="${i}"${q.k==='nama'?' selected':''}>${q.l}</option>`).join('');
+  pratinjau();
+}
+$('sert').oninput=e=>{
+  const t=e.target.dataset;
+  if(t.s){(SERT[t.n]=SERT[t.n]||{})[t.s]=e.target.value;CONTOH=t.n}
+  pratinjau();
+};
+$('sert').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  if(e.target.id==='tpl'){
+    const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{TPL=im;pratinjau()};im.src=r.result};r.readAsDataURL(f);
+  }
+};
+$('sert').onclick=async e=>{
+  const t=e.target.dataset||{};
+  if(t.a){const q=ISIAN[+$('pilih').value||0];q[t.a]=Math.max(t.a==='u'?.5:0,+(q[t.a]+ +t.d).toFixed(2));pratinjau();return}
+  const n=e.target.dataset&&e.target.dataset.unduh;if(n===undefined)return;
+  const d=dataSert(n),kurang=ISIAN.filter(q=>q.u&&!d[q.k]).map(q=>q.l);
+  if(!TPL)kurang.unshift('Template Sertifikat');
+  if(kurang.length){alert('Lengkapi dulu: '+kurang.join(', '));return}
+  CONTOH=n;await gambar(n);
+  const c=$('pratinjau'),pdf=new jspdf.jsPDF({orientation:c.width>c.height?'l':'p',unit:'mm',format:'a4'});
+  pdf.addImage(c.toDataURL('image/jpeg',0.95),'JPEG',0,0,pdf.internal.pageSize.getWidth(),pdf.internal.pageSize.getHeight());
+  pdf.save('sertifikat_'+n.replace(/[^\p{L}\p{N}]+/gu,'_')+'.pdf');
+};
 function render(){
   $('exp').hidden=!canSave;
   $('done').hidden=false;
   const who=$('who').value;
   const data=semua().filter(r=>!who||r._n===who);
   menu();presensi(data);
+  setTimeout(()=>sertifikat([...new Set(data.map(r=>r._n))].filter(Boolean)));
   const res=CATS.map(c=>({...c,list:data.filter(r=>match(r,c))}));
   const shown=res.filter(c=>!pick||c.id===pick);
   const per=[...new Set(data.map(r=>r._n))].map(n=>{const v=shown.map(c=>({id:c.id,title:c.title,n:c.list.filter(r=>r._n===n).length}));return{n,v,t:v.reduce((a,x)=>a+x.n,0)}}).sort((a,b)=>b.t-a.t);
   const max=Math.max(1,...per.map(p=>p.t));
   $('out').innerHTML='<p>'+data.length+' baris presensi ditampilkan. Tekan kartu untuk menyaring.</p>'+(rows.some(r=>r._hapus)||Object.values(SINTET).some(r=>r._hapus)?'<p><button data-pulih>Kembalikan data yang dihapus</button></p>':'')+'<nav class="stubs">'+
     res.map(c=>`<button data-id="${c.id}" aria-pressed="${pick===c.id}" style="--c:var(--${c.id})"><b>${c.list.length}</b>${c.title}</button>`).join('')+'</nav>'+
-    nilaiHtml(data)+penilaianHtml(data)+ringkasanHtml(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per Pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
+    nilaiHtml(data)+penilaianHtml(data)+ringkasanHtml(data)+verifikasiHtml(data)+totalIzin(data)+'<div id="tables"></div><h2>Perbandingan per Pemagang</h2>'+per.map(p=>`<div class="row"><span>${esc(p.n||'Tanpa nama')}</span><div class="track">${p.v.map(x=>`<i title="${x.title}: ${x.n}" style="--c:var(--${x.id});width:${x.n/max*100}%"></i>`).join('')}</div><b>${p.t}</b></div>`).join('');
   $('tables').innerHTML=shown.map(c=>`<section id="${c.id}" style="--c:var(--${c.id})"><h2>${c.title}</h2><div class="wrap">`+
       (c.list.length?'<table><thead><tr><th>No</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+(c.id==='late'||c.id==='early'?'<th>Total Waktu Terlambat</th>':'')+'<th>Aksi</th></tr></thead><tbody>'+
         c.list.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+head.map(h=>'<td>'+esc(r[h]||'')+'</td>').join('')+(c.id==='late'||c.id==='early'?'<td>'+lama(waktuTelat(r))+'</td>':'')+aksi(r)+'</tr>').join('')+'</tbody></table>'
@@ -448,6 +579,7 @@ async function read(files){
     for(const f of files){
       const buf=await f.arrayBuffer();
       const wb=/\.csv$/i.test(f.name)?XLSX.read(new TextDecoder().decode(buf),{type:'string',raw:true}):XLSX.read(buf,{dateNF:'dd/mm/yyyy'});
+      Object.values(wb.Sheets).forEach(sh=>Object.entries(sh).forEach(([k,c])=>{if(k[0]!=='!'&&c.t==='n'&&c.v>0&&c.v<1)c.w=XLSX.SSF.format('hh:mm:ss',c.v)}));
       all.push(...wb.SheetNames.map(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''})));
     }
     load(all);
@@ -488,7 +620,7 @@ let canSave=false,dl=null;
   $('exp').hidden=!canSave||!rows.length;
 })();
 $('done').onclick=()=>{
-  head=[];rows=[];pick='';NILAI={};TGL=[];$('tglLibur').innerHTML='';SINTET={};BYID={};
+  head=[];rows=[];pick='';NILAI={};SERT={};$('sert').hidden=true;$('sertBaris').innerHTML='';TGL=[];$('tglLibur').innerHTML='';SINTET={};BYID={};
   $('file').value='';$('out').innerHTML='';$('who').innerHTML='';
   $('who').hidden=$('exp').hidden=$('done').hidden=true;
   $('presensi').hidden=true;$('nama').innerHTML=$('jam').innerHTML='';$('mulai').value=$('akhir').value='';
@@ -513,7 +645,7 @@ $('demo').onclick=()=>{
   ...[['01','Selasa','7:19:05','16:31:26',t,t],['02','Rabu','7:38:51','16:28:19','Terlambat',t],
   ['03','Kamis','7:21:00','15:10:00',t,'Pulang Awal'],['04','Jumat','7:20:10','-',t,'-'],
   ['07','Senin','7:25:27','16:43:19',t,t],['08','Selasa','9:00:00','16:05:00','Izin Terlambat',t],
-  ['09','Rabu','-','-','Izin Sakit','-'],['10','Kamis','-','-','Izin Keperluan','-'],
+  ['09','Rabu','-','-','Izin Sakit','-'],['10','Kamis','-','-','Izin Lainnya','-'],
   ['11','Jumat','7:22:54','16:35:17',t,t],['14','Senin','7:23:17','-',t,'-'],
   ['15','Selasa','7:45:12','15:00:00','Terlambat','Pulang Awal'],['16','Rabu','-','16:24:58','-',t],
   ['17','Kamis','6:58:24','16:31:26',t,t],['18','Jumat','-','-','-','-']].map(([d,...x])=>['Pemagang A',d+' Des 2026',...x])]]);
