@@ -294,7 +294,8 @@ let INFO={};
 const KOLOM={perilaku:[/tanggung/i,/disiplin/i,/sikap/i,/kerja\s*sama/i,/komunikasi/i],
   ketua:[/penyelesaian/i,/kualitas/i,/teliti/i,/(kesesuaian|pemahaman).*instruksi/i,/inisiatif/i]};
 KOLOM.humas=KOLOM.ketua;
-const rapi=v=>String(v).toLowerCase().replace(/\s+/g,' ').trim();
+// cocokkan dua kata pertama nama, tanpa membedakan huruf besar dan tanda baca
+const rapi=v=>String(v).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').trim().split(/\s+/).slice(0,2).join(' ');
 async function unggahNilai(id,f){
   try{
     const buf=await f.arrayBuffer();
